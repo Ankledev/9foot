@@ -2,6 +2,23 @@
 
 Standalone `foot` v1.24.0 build with a draggable 9term/Acme-style scrollbar on the left.
 
+## Dependencies
+- Build: `meson`, `ninja`, C compiler (`gcc`/`clang`), `pkgconf`, `wayland-protocols`
+- Libraries: `fcft`, `tllist`, `pixman`, `wayland` (client/cursor), `xkbcommon`, `fontconfig`, `freetype`
+- Optional: `utf8proc`, `ncurses` (terminfo), `scdoc` (man pages)
+
+Quick distro examples:
+~~~sh
+# Arch
+sudo pacman -S meson ninja fcft tllist pixman wayland wayland-protocols libxkbcommon fontconfig freetype2 utf8proc ncurses
+
+# Alpine (apk)
+doas apk add meson ninja fcft-dev tllist-dev pixman-dev wayland-dev wayland-protocols libxkbcommon-dev fontconfig-dev freetype-dev
+
+# Debian / Ubuntu (use -dev packages)
+sudo apt install meson ninja-build libfcft-dev libtllist-dev libpixman-1-dev libwayland-dev wayland-protocols libxkbcommon-dev libfontconfig-dev libfreetype-dev
+~~~
+
 ## Build & install
 ~~~sh
 git clone https://github.com/Ankledev/9foot.git
