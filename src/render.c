@@ -2907,6 +2907,127 @@ render_csd(struct terminal *term)
 }
 
 static void
+render_acme_gutter_direct(struct terminal *term, struct buffer *buf)
+{
+    if (buf == NULL || buf->pix[0] == NULL)
+        return;
+
+    const float scale = term->scale;
+    const int bar_w = max(6, (int)roundf(12.f * scale));
+    const int rule_w = 1;
+    const int w = min(bar_w + rule_w, buf->width);
+    const int h = buf->height;
+
+    const bool gamma_correct = wayl_do_linear_blending(term->wl, term->conf);
+    pixman_color_t bg = color_hex_to_pixman(0xffffff, gamma_correct);
+    pixman_color_t thumb = color_hex_to_pixman(0x888888, gamma_correct);
+    pixman_color_t rule = color_hex_to_pixman(0x444444, gamma_correct);
+
+    /* Plain 9term scrollbar track */
+    pixman_rectangle16_t bg_rect = {0, 0, w, h};
+    pixman_image_fill_rectangles(PIXMAN_OP_SRC, buf->pix[0], &bg, 1, &bg_rect);
+
+    /* Ring-safe scrollback depth & viewport offset */
+    const int num_rows = term->grid->num_rows;
+    const int mask = num_rows - 1;
+    const int max_hist = max(0, num_rows - term->rows);
+
+    int hist = term->grid->offset;
+    if (hist < 0)
+        hist = 0;
+    if (hist > max_hist)
+        hist = max_hist;
+
+    int total = hist + term->rows;
+    if (hist > 0 && total > term->rows) {
+        int min_thumb_h = max(24, (int)roundf(44.f * scale));
+        int raw_h = (h * term->rows) / total;
+        int thumb_h = max(min_thumb_h, (raw_h + h / 4) / 2);
+        thumb_h = min(thumb_h, h);
+
+        int back = (term->grid->offset - term->grid->view) & mask;
+        if (back > max_hist)
+            back = 0;
+        if (back < 0)
+            back = 0;
+        if (back > hist)
+            back = hist;
+
+        int thumb_y = ((h - thumb_h) * (hist - back)) / max(1, hist);
+        pixman_rectangle16_t thumb_rect = {0, thumb_y, max(1, w - rule_w), thumb_h};
+        pixman_image_fill_rectangles(PIXMAN_OP_SRC, buf->pix[0], &thumb, 1, &thumb_rect);
+    }
+
+    pixman_rectangle16_t rule_rect = {max(0, w - rule_w), 0, rule_w, h};
+    pixman_image_fill_rectangles(PIXMAN_OP_SRC, buf->pix[0], &rule, 1, &rule_rect);
+}
+
+static void
+render_acme_scrollbar(struct terminal *term)
+{
+    struct wl_window *win = term->window;
+    const int bar_w = 12;
+
+    if (win->scrollback_indicator.surface.surf == NULL) {
+        if (!wayl_win_subsurface_new(win, &win->scrollback_indicator, false))
+            return;
+    }
+
+    int scrollback_start = term->grid->offset + term->rows;
+    int empty_rows = 0;
+    while (term->grid->rows[scrollback_start & (term->grid->num_rows - 1)] == NULL) {
+        scrollback_start++;
+        empty_rows++;
+    }
+
+    int rebased_view = term->grid->view - scrollback_start + term->grid->num_rows;
+    rebased_view &= term->grid->num_rows - 1;
+
+    int populated_rows = term->grid->num_rows - empty_rows;
+    if (populated_rows <= 0)
+        populated_rows = term->rows;
+
+    const float scale = term->scale;
+    const int w = max(2, (int)roundf(bar_w * scale));
+    const int h = max(1, term->height);
+
+    int thumb_h = h;
+    int thumb_y = 0;
+    if (populated_rows > term->rows) {
+        thumb_h = max((int)roundf(16.f * scale),
+                      (int)((long)h * term->rows / populated_rows));
+        thumb_h = min(thumb_h, h);
+        int denom = populated_rows - term->rows;
+        thumb_y = (int)((long)(h - thumb_h) * rebased_view / denom);
+    }
+
+    struct buffer *buf = shm_get_buffer(
+        term->render.chains.scrollback_indicator, w, h, false);
+    if (buf == NULL)
+        return;
+
+    const bool gamma_correct = wayl_do_linear_blending(term->wl, term->conf);
+    pixman_color_t bg = color_hex_to_pixman(0xe6e6e6, gamma_correct);
+    pixman_color_t thumb = color_hex_to_pixman(0x9bb3c4, gamma_correct);
+    pixman_color_t rule = color_hex_to_pixman(0x4f7da0, gamma_correct);
+
+    pixman_rectangle16_t bg_rect = {0, 0, w, h};
+    pixman_image_fill_rectangles(PIXMAN_OP_SRC, buf->pix[0], &bg, 1, &bg_rect);
+
+    pixman_rectangle16_t thumb_rect = {0, thumb_y, max(1, w - 1), thumb_h};
+    pixman_image_fill_rectangles(PIXMAN_OP_SRC, buf->pix[0], &thumb, 1, &thumb_rect);
+
+    pixman_rectangle16_t rule_rect = {max(0, w - 1), 0, 1, h};
+    pixman_image_fill_rectangles(PIXMAN_OP_SRC, buf->pix[0], &rule, 1, &rule_rect);
+
+    wl_subsurface_set_desync(win->scrollback_indicator.sub);
+    wl_subsurface_set_position(win->scrollback_indicator.sub, 0, 0);
+    wl_surface_attach(win->scrollback_indicator.surface.surf, buf->wl_buf, 0, 0);
+    wl_surface_damage_buffer(win->scrollback_indicator.surface.surf, 0, 0, w, h);
+    wl_surface_commit(win->scrollback_indicator.surface.surf);
+}
+
+static void __attribute__((unused))
 render_scrollback_position(struct terminal *term)
 {
     if (term->conf->scrollback.indicator.position == SCROLLBACK_INDICATOR_POSITION_NONE)
@@ -3509,7 +3630,13 @@ grid_render(struct terminal *term)
 
     render_overlay(term);
     render_ime_preedit(term, buf);
-    render_scrollback_position(term);
+    render_acme_gutter_direct(term, buf);
+   {
+       const float scale = term->scale > 0.f ? term->scale : 1.f;
+       const int gutter_w = max(6, (int)roundf(12.f * scale)) + 1;
+       wl_surface_damage_buffer(
+           term->window->surface.surf, 0, 0, gutter_w, buf->height);
+   }
 
     if (term->conf->tweak.render_timer != RENDER_TIMER_NONE) {
         struct timespec end_time;

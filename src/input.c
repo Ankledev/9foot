@@ -2367,6 +2367,58 @@ xcursor_for_csd_border(struct terminal *term, int x, int y)
         return CURSOR_SHAPE_NONE;
     }
 }
+static bool acme_scrollbar_dragging = false;
+static struct terminal *acme_drag_term = NULL;
+
+static int
+acme_gutter_width(const struct terminal *term)
+{
+    const float scale = term->scale > 0.f ? term->scale : 1.f;
+    const int bar_w = max(6, (int)roundf(12.f * scale));
+    const int rule_w = 1;
+    return min(bar_w + rule_w, term->width);
+}
+
+static bool
+acme_scrollbar_set_from_y(struct terminal *term, int y)
+{
+    if (term == NULL || term->grid == NULL || term->height <= 0)
+        return false;
+
+    const int num_rows = term->grid->num_rows;
+    const int mask = num_rows - 1;
+    const int bottom_view = term->grid->offset & mask;
+
+    int hist = 0;
+    for (int i = 1; i < num_rows - term->rows; i++) {
+        int idx = (term->grid->offset - i) & mask;
+        if (term->grid->rows[idx] == NULL)
+            break;
+        hist++;
+    }
+    if (hist <= 0)
+        return false;
+
+    int clamped_y = max(0, min(y, term->height - 1));
+    int target_back = (int)(((long)(term->height - 1 - clamped_y) * hist) / max(1, term->height - 1));
+    target_back = max(0, min(target_back, hist));
+
+    int target_view = (term->grid->offset - target_back) & mask;
+    if (target_view > num_rows - term->rows)
+        target_view = bottom_view;
+
+    if (term->grid->view != target_view) {
+        int cur_back = (term->grid->offset - term->grid->view) & mask;
+        if (cur_back > hist)
+            cur_back = 0;
+        int delta = target_back - cur_back;
+        if (delta > 0)
+            cmd_scrollback_up(term, delta);
+        else if (delta < 0)
+            cmd_scrollback_down(term, -delta);
+    }
+    return true;
+}
 
 static void
 mouse_button_state_reset(struct seat *seat)
@@ -2786,6 +2838,11 @@ wl_pointer_motion(void *data, struct wl_pointer *wl_pointer,
             }
         }
 
+        if (acme_scrollbar_dragging && acme_drag_term != NULL) {
+            acme_scrollbar_set_from_y(acme_drag_term, seat->mouse.y);
+            return;
+        }
+
         /* Send mouse event to client application */
         if (!term_mouse_grabbed(term, seat) &&
             (cursor_is_on_new_cell ||
@@ -3068,6 +3125,22 @@ wl_pointer_button(void *data, struct wl_pointer *wl_pointer,
         }
 
         seat->mouse.last_released_button = button;
+    }
+
+    if (button == BTN_LEFT && state == WL_POINTER_BUTTON_STATE_RELEASED && acme_scrollbar_dragging) {
+        acme_scrollbar_dragging = false;
+        acme_drag_term = NULL;
+        return;
+    }
+    if (term != NULL && surf_kind == TERM_SURF_GRID &&
+        button == BTN_LEFT && state == WL_POINTER_BUTTON_STATE_PRESSED)
+    {
+        if (seat->mouse.x < acme_gutter_width(term)) {
+            acme_scrollbar_dragging = true;
+            acme_drag_term = term;
+            acme_scrollbar_set_from_y(term, seat->mouse.y);
+            return;
+        }
     }
 
     switch (surf_kind) {

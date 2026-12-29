@@ -1,0 +1,22 @@
+#!/usr/bin/env sh
+set -eu
+
+BIN_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+PREFIX_ROOT="$(CDPATH= cd -- "$BIN_DIR/.." && pwd)"
+FOOT_BIN="${FOOT_ACME_BIN:-$BIN_DIR/foot-acme}"
+DEFAULT_CFG="${NINEFOOT_CONFIG:-$PREFIX_ROOT/share/9foot/9foot.ini}"
+
+# Respect user-passed -c/--config; otherwise use the bundled 9foot.ini
+for arg in "$@"; do
+    case "$arg" in
+        -c|--config|--config=*)
+            exec "$FOOT_BIN" "$@"
+            ;;
+    esac
+done
+
+if [ -f "$DEFAULT_CFG" ]; then
+    exec "$FOOT_BIN" -c "$DEFAULT_CFG" "$@"
+fi
+
+exec "$FOOT_BIN" "$@"
