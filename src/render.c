@@ -3002,8 +3002,8 @@ render_acme_gutter_direct(struct terminal *term, struct buffer *buf)
     }
 
     /* Thumb itself: slightly inset from rule, filling available bar width */
-    const int thumb_x = min(indent_w, max(0, w - rule_w - 1));
-    const int thumb_w = max(1, (w - rule_w) - thumb_x);
+    const int thumb_x = 0;
+    const int thumb_w = max(1, w - rule_w);
     pixman_rectangle16_t thumb_rect = {thumb_x, thumb_y, thumb_w, thumb_h};
     pixman_image_fill_rectangles(PIXMAN_OP_SRC, buf->pix[0], &thumb, 1, &thumb_rect);
 
