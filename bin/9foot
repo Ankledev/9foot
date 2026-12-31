@@ -1,9 +1,22 @@
-#!/usr/bin/env sh
-set -eu
-
-export FOOT_ACME_BAR_INDENT="${FOOT_ACME_BAR_INDENT:-4}"
+#!/bin/sh
+export FOOT_ACME_BAR_INDENT="${FOOT_ACME_BAR_INDENT:-0}"
 export FOOT_ACME_TRACK_COLOR="${FOOT_ACME_TRACK_COLOR:-ffffff}"
-export FOOT_ACME_THUMB_COLOR="${FOOT_ACME_THUMB_COLOR:-9bb3c4}"
-export FOOT_ACME_RULE_COLOR="${FOOT_ACME_RULE_COLOR:-4f7da0}"
+export FOOT_ACME_THUMB_COLOR="${FOOT_ACME_THUMB_COLOR:-888888}"
+export FOOT_ACME_RULE_COLOR="${FOOT_ACME_RULE_COLOR:-9a9a9a}"
 
-exec "${FOOT_ACME_BIN:-$HOME/.local/bin/foot-acme}" "$@"
+bin="${FOOT_ACME_BIN:-$HOME/.local/bin/foot-acme}"
+cfg="${FOOT_ACME_CONFIG:-$HOME/src/9foot/config/9foot.ini}"
+
+has_cfg=0
+has_pad=0
+for arg in "$@"; do
+    case "$arg" in
+        -c|--config|--config=*) has_cfg=1 ;;
+        *pad=*) has_pad=1 ;;
+    esac
+done
+
+[ "$has_cfg" -eq 0 ] && [ -f "$cfg" ] && set -- -c "$cfg" "$@"
+[ "$has_pad" -eq 0 ] && set -- "$@" -o pad=24x0
+
+exec "$bin" "$@"
