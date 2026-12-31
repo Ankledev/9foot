@@ -2907,21 +2907,57 @@ render_csd(struct terminal *term)
 }
 
 static void
+acme_parse_hex_env(const char *name, uint32_t fallback, uint32_t *out)
+{
+    *out = fallback;
+    const char *s = getenv(name);
+    if (s == NULL || *s == '\0')
+        return;
+    if (s[0] == '#')
+        s++;
+    char *end = NULL;
+    unsigned long v = strtoul(s, &end, 16);
+    if (end != s && *end == '\0' && v <= 0xfffffful)
+        *out = (uint32_t)v;
+}
+
+static int
+acme_render_indent_px(const struct terminal *term)
+{
+    const float scale = term->scale > 0.f ? term->scale : 1.f;
+    const char *env = getenv("FOOT_ACME_BAR_INDENT");
+    int indent = 0;
+    if (env != NULL && *env != '\0') {
+        char *end = NULL;
+        long v = strtol(env, &end, 10);
+        if (end != env && v >= 0 && v <= 128)
+            indent = (int)v;
+    }
+    return (int)roundf((float)indent * scale);
+}
+
+static void
 render_acme_gutter_direct(struct terminal *term, struct buffer *buf)
 {
     if (buf == NULL || buf->pix[0] == NULL)
         return;
 
     const float scale = term->scale;
+    const int indent_w = min(acme_render_indent_px(term), buf->width);
     const int bar_w = max(6, (int)roundf(12.f * scale));
     const int rule_w = 1;
-    const int w = min(bar_w + rule_w, buf->width);
+    const int w = min(indent_w + bar_w + rule_w, buf->width);
     const int h = buf->height;
 
+    uint32_t track_hex, thumb_hex, rule_hex;
+    acme_parse_hex_env("FOOT_ACME_TRACK_COLOR", 0xffffffu, &track_hex);
+    acme_parse_hex_env("FOOT_ACME_THUMB_COLOR", 0x888888u, &thumb_hex);
+    acme_parse_hex_env("FOOT_ACME_RULE_COLOR",  0x444444u, &rule_hex);
+
     const bool gamma_correct = wayl_do_linear_blending(term->wl, term->conf);
-    pixman_color_t bg = color_hex_to_pixman(0xffffff, gamma_correct);
-    pixman_color_t thumb = color_hex_to_pixman(0x888888, gamma_correct);
-    pixman_color_t rule = color_hex_to_pixman(0x444444, gamma_correct);
+    pixman_color_t bg = color_hex_to_pixman(track_hex, gamma_correct);
+    pixman_color_t thumb = color_hex_to_pixman(thumb_hex, gamma_correct);
+    pixman_color_t rule = color_hex_to_pixman(rule_hex, gamma_correct);
 
     /* Plain 9term scrollbar track */
     pixman_rectangle16_t bg_rect = {0, 0, w, h};
@@ -2954,7 +2990,8 @@ render_acme_gutter_direct(struct terminal *term, struct buffer *buf)
             back = hist;
 
         int thumb_y = ((h - thumb_h) * (hist - back)) / max(1, hist);
-        pixman_rectangle16_t thumb_rect = {0, thumb_y, max(1, w - rule_w), thumb_h};
+        int thumb_x = min(indent_w, max(0, w - rule_w - 1));
+        pixman_rectangle16_t thumb_rect = {thumb_x, thumb_y, max(1, w - rule_w - thumb_x), thumb_h};
         pixman_image_fill_rectangles(PIXMAN_OP_SRC, buf->pix[0], &thumb, 1, &thumb_rect);
     }
 
@@ -3633,7 +3670,7 @@ grid_render(struct terminal *term)
     render_acme_gutter_direct(term, buf);
    {
        const float scale = term->scale > 0.f ? term->scale : 1.f;
-       const int gutter_w = max(6, (int)roundf(12.f * scale)) + 1;
+       const int gutter_w = acme_render_indent_px(term) + max(6, (int)roundf(12.f * scale)) + 1;
        wl_surface_damage_buffer(
            term->window->surface.surf, 0, 0, gutter_w, buf->height);
    }

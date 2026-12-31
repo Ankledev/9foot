@@ -2371,12 +2371,28 @@ static bool acme_scrollbar_dragging = false;
 static struct terminal *acme_drag_term = NULL;
 
 static int
+acme_indent_px(const struct terminal *term)
+{
+    const float scale = term->scale > 0.f ? term->scale : 1.f;
+    const char *env = getenv("FOOT_ACME_BAR_INDENT");
+    int indent = 0;
+    if (env != NULL && *env != '\0') {
+        char *end = NULL;
+        long v = strtol(env, &end, 10);
+        if (end != env && v >= 0 && v <= 128)
+            indent = (int)v;
+    }
+    return (int)roundf((float)indent * scale);
+}
+
+static int
 acme_gutter_width(const struct terminal *term)
 {
     const float scale = term->scale > 0.f ? term->scale : 1.f;
+    const int indent_w = acme_indent_px(term);
     const int bar_w = max(6, (int)roundf(12.f * scale));
     const int rule_w = 1;
-    return min(bar_w + rule_w, term->width);
+    return min(indent_w + bar_w + rule_w, term->width);
 }
 
 static bool
