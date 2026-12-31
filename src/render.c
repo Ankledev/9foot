@@ -2942,24 +2942,24 @@ render_acme_gutter_direct(struct terminal *term, struct buffer *buf)
     if (buf == NULL || buf->pix[0] == NULL)
         return;
 
-    const float scale = term->scale;
+    const float scale = term->scale > 0.f ? term->scale : 1.f;
     const int indent_w = min(acme_render_indent_px(term), buf->width);
-    const int bar_w = max(6, (int)roundf(12.f * scale));
-    const int rule_w = 1;
+    const int bar_w = max(8, (int)roundf(15.f * scale));
+    const int rule_w = max(1, (int)roundf(scale));
     const int w = min(indent_w + bar_w + rule_w, buf->width);
     const int h = buf->height;
 
-    uint32_t track_hex, thumb_hex, rule_hex;
-    acme_parse_hex_env("FOOT_ACME_TRACK_COLOR", 0xffffffu, &track_hex);
+    uint32_t thumb_hex = 0x888888u;
+    uint32_t rule_hex = 0x808080u;
     acme_parse_hex_env("FOOT_ACME_THUMB_COLOR", 0x888888u, &thumb_hex);
-    acme_parse_hex_env("FOOT_ACME_RULE_COLOR",  0x444444u, &rule_hex);
+    acme_parse_hex_env("FOOT_ACME_RULE_COLOR",  0x808080u, &rule_hex);
 
     const bool gamma_correct = wayl_do_linear_blending(term->wl, term->conf);
-    pixman_color_t bg = color_hex_to_pixman(track_hex, gamma_correct);
+    pixman_color_t bg = color_hex_to_pixman(term->conf->colors.bg, gamma_correct);
     pixman_color_t thumb = color_hex_to_pixman(thumb_hex, gamma_correct);
     pixman_color_t rule = color_hex_to_pixman(rule_hex, gamma_correct);
 
-    /* Plain 9term scrollbar track */
+    /* Keep track matching terminal background */
     pixman_rectangle16_t bg_rect = {0, 0, w, h};
     pixman_image_fill_rectangles(PIXMAN_OP_SRC, buf->pix[0], &bg, 1, &bg_rect);
 
@@ -2976,10 +2976,17 @@ render_acme_gutter_direct(struct terminal *term, struct buffer *buf)
 
     int total = hist + term->rows;
     if (hist > 0 && total > term->rows) {
-        int min_thumb_h = max(24, (int)roundf(44.f * scale));
-        int raw_h = (h * term->rows) / total;
-        int thumb_h = max(min_thumb_h, (raw_h + h / 4) / 2);
-        thumb_h = min(thumb_h, h);
+        int min_thumb = max(24, (int)roundf(72.f * scale));
+        const char *mt_env = getenv("FOOT_ACME_MIN_THUMB");
+        if (mt_env != NULL && *mt_env != '\0') {
+            char *mt_end = NULL;
+            long mv = strtol(mt_env, &mt_end, 10);
+            if (mt_end != mt_env && mv >= 12 && mv <= h)
+                min_thumb = (int)roundf((float)mv * scale);
+        }
+        int thumb_h = max(min_thumb, (h * term->rows) / max(1, hist + term->rows));
+        if (thumb_h > h)
+            thumb_h = h;
 
         int back = (term->grid->offset - term->grid->view) & mask;
         if (back > max_hist)
@@ -2989,16 +2996,19 @@ render_acme_gutter_direct(struct terminal *term, struct buffer *buf)
         if (back > hist)
             back = hist;
 
-        int thumb_y = ((h - thumb_h) * (hist - back)) / max(1, hist);
+        int span = max(1, h - thumb_h);
+        int thumb_y = (span * (hist - back)) / max(1, hist);
         int thumb_x = min(indent_w, max(0, w - rule_w - 1));
-        pixman_rectangle16_t thumb_rect = {thumb_x, thumb_y, max(1, w - rule_w - thumb_x), thumb_h};
+        int thumb_w = max(1, w - rule_w - thumb_x);
+        pixman_rectangle16_t thumb_rect = {thumb_x, thumb_y, thumb_w, thumb_h};
         pixman_image_fill_rectangles(PIXMAN_OP_SRC, buf->pix[0], &thumb, 1, &thumb_rect);
     }
 
-    pixman_rectangle16_t rule_rect = {max(0, w - rule_w), 0, rule_w, h};
+    /* Thin vertical gutter rule on the right edge */
+    int rule_x = max(0, w - rule_w);
+    pixman_rectangle16_t rule_rect = {rule_x, 0, min(rule_w, w), h};
     pixman_image_fill_rectangles(PIXMAN_OP_SRC, buf->pix[0], &rule, 1, &rule_rect);
 }
-
 static void
 render_acme_scrollbar(struct terminal *term)
 {
@@ -3670,7 +3680,7 @@ grid_render(struct terminal *term)
     render_acme_gutter_direct(term, buf);
    {
        const float scale = term->scale > 0.f ? term->scale : 1.f;
-       const int gutter_w = acme_render_indent_px(term) + max(6, (int)roundf(12.f * scale)) + 1;
+       const int gutter_w = acme_render_indent_px(term) + max(8, (int)roundf(15.f * scale)) + max(1, (int)roundf(scale));
        wl_surface_damage_buffer(
            term->window->surface.surf, 0, 0, gutter_w, buf->height);
    }

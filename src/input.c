@@ -2390,7 +2390,7 @@ acme_gutter_width(const struct terminal *term)
 {
     const float scale = term->scale > 0.f ? term->scale : 1.f;
     const int indent_w = acme_indent_px(term);
-    const int bar_w = max(6, (int)roundf(12.f * scale));
+    const int bar_w = max(8, (int)roundf(15.f * scale));
     const int rule_w = 1;
     return min(indent_w + bar_w + rule_w, term->width);
 }
