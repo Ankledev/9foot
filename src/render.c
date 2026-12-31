@@ -2974,19 +2974,20 @@ render_acme_gutter_direct(struct terminal *term, struct buffer *buf)
     if (hist > max_hist)
         hist = max_hist;
 
-    int total = hist + term->rows;
-    if (hist > 0 && total > term->rows) {
-        int min_thumb = max(24, (int)roundf(72.f * scale));
-        const char *mt_env = getenv("FOOT_ACME_MIN_THUMB");
-        if (mt_env != NULL && *mt_env != '\0') {
-            char *mt_end = NULL;
-            long mv = strtol(mt_env, &mt_end, 10);
-            if (mt_end != mt_env && mv >= 12 && mv <= h)
-                min_thumb = (int)roundf((float)mv * scale);
-        }
-        int thumb_h = max(min_thumb, (h * term->rows) / max(1, hist + term->rows));
-        if (thumb_h > h)
-            thumb_h = h;
+    int min_thumb = max(36, (int)roundf(96.f * scale));
+    const char *mt_env = getenv("FOOT_ACME_MIN_THUMB");
+    if (mt_env != NULL && *mt_env != '\0') {
+        char *mt_end = NULL;
+        long mv = strtol(mt_env, &mt_end, 10);
+        if (mt_end != mt_env && mv >= 12 && mv <= h)
+            min_thumb = (int)roundf((float)mv * scale);
+    }
+
+    int thumb_h = h;
+    int thumb_y = 0;
+    if (hist > 0 && (hist + term->rows) > term->rows) {
+        int prop_h = (h * term->rows) / (hist + term->rows);
+        thumb_h = min(h, max(min_thumb, prop_h));
 
         int back = (term->grid->offset - term->grid->view) & mask;
         if (back > max_hist)
@@ -2996,16 +2997,18 @@ render_acme_gutter_direct(struct terminal *term, struct buffer *buf)
         if (back > hist)
             back = hist;
 
-        int span = max(1, h - thumb_h);
-        int thumb_y = (span * (hist - back)) / max(1, hist);
-        int thumb_x = min(indent_w, max(0, w - rule_w - 1));
-        int thumb_w = max(1, w - rule_w - thumb_x);
-        pixman_rectangle16_t thumb_rect = {thumb_x, thumb_y, thumb_w, thumb_h};
-        pixman_image_fill_rectangles(PIXMAN_OP_SRC, buf->pix[0], &thumb, 1, &thumb_rect);
+        int span = max(0, h - thumb_h);
+        thumb_y = hist > 0 ? (span * (hist - back)) / hist : span;
     }
 
+    /* Thumb itself: slightly inset from rule, filling available bar width */
+    const int thumb_x = min(indent_w, max(0, w - rule_w - 1));
+    const int thumb_w = max(1, (w - rule_w) - thumb_x);
+    pixman_rectangle16_t thumb_rect = {thumb_x, thumb_y, thumb_w, thumb_h};
+    pixman_image_fill_rectangles(PIXMAN_OP_SRC, buf->pix[0], &thumb, 1, &thumb_rect);
+
     /* Thin vertical gutter rule on the right edge */
-    int rule_x = max(0, w - rule_w);
+    const int rule_x = max(0, w - rule_w);
     pixman_rectangle16_t rule_rect = {rule_x, 0, min(rule_w, w), h};
     pixman_image_fill_rectangles(PIXMAN_OP_SRC, buf->pix[0], &rule, 1, &rule_rect);
 }
